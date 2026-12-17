@@ -40,6 +40,16 @@ export function tabTitle(report: StatusReport): string {
 	return mark ? `${mark} ${body}` : body;
 }
 
+/** Folder segment for the tab title. A pir SSH workspace shows host:remote-dir instead of the local launcher dir. */
+export function folderLabel(env: NodeJS.ProcessEnv, localCwd: string): string {
+	const host = env.PI_WORKSPACE_HOST;
+	if (host) {
+		const base = (env.PI_WORKSPACE_CWD ?? env.PI_WORKSPACE_HOME ?? "").split("/").filter(Boolean).pop();
+		return base ? `${host}:${base}` : host;
+	}
+	return localCwd.split("/").filter(Boolean).pop() || "pi";
+}
+
 export function activityFromTool(toolName: string, args: unknown): { detail: string; blocked: boolean; kind?: BlockedKind } {
 	const detail = sanitize(detailFromArgs(toolName, args), 48) || toolName;
 	if (WAITING_TOOLS.has(toolName)) {

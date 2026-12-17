@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityFromTool, clearSequences, statusSequences, tabTitle } from "./status.ts";
+import { activityFromTool, clearSequences, folderLabel, statusSequences, tabTitle } from "./status.ts";
 
 test("working report sets indeterminate progress, tab text, and program status", () => {
 	const bytes = statusSequences({ phase: "working", detail: "读 README", folder: "pi-agent", });
@@ -38,6 +38,13 @@ test("question tools are reported as waiting", () => {
 	assert.match(activityFromTool("bash", { command: "ls\nrm" }).detail, /^ls$/);
 });
 
+
+test("pir SSH workspace labels the tab with host and remote dir", () => {
+	assert.equal(folderLabel({ PI_WORKSPACE_HOST: "nju-l40", PI_WORKSPACE_CWD: "/data/liubt/proj" }, "/Users/x/.pi/remote-launch"), "nju-l40:proj");
+	assert.equal(folderLabel({ PI_WORKSPACE_HOST: "wingman", PI_WORKSPACE_HOME: "/home/w" }, "/Users/x/.pi/remote-launch"), "wingman:w");
+	assert.equal(folderLabel({ PI_WORKSPACE_HOST: "wingman" }, "/Users/x/.pi/remote-launch"), "wingman");
+	assert.equal(folderLabel({}, "/Users/x/Dev/pi-agent"), "pi-agent");
+});
 test("shutdown clears progress and the program-status record", () => {
 	const bytes = clearSequences();
 	assert.match(bytes, /\x1b\]9;4;0\x07/);

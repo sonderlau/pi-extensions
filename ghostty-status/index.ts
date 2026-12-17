@@ -16,6 +16,7 @@ import {
 	progressKeepalive,
 	statusSequences,
 	tabTitle,
+	folderLabel,
 	type BlockedKind,
 	type StatusPhase,
 	type StatusReport,
@@ -87,7 +88,7 @@ export default function ghosttyStatus(pi: ExtensionAPI) {
 
 	const bind = (next: ExtensionContext) => {
 		ctx = next;
-		folder = next.cwd.split("/").filter(Boolean).pop() || "pi";
+		folder = folderLabel(process.env, next.cwd);
 	};
 
 	pi.on("session_start", async (_event, next) => {
