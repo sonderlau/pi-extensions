@@ -11,8 +11,7 @@
  * 断言口径（用户 2026-11-10 定的三处改动，见 widget.ts 头注释）：
  *   - NF 图标（GLYPHS）：头部 tasks 图标、done 对勾圆、进行中加点圆、待办空心圆；
  *   - 折叠提示并入头部行尾（dim `↑N ↓N`，只显示非零侧），独立 `… N more` 行已删除；
- *   - 双列自适应：可见 ≥ 4 条且放得下时按行主序排两列，每格左对齐（右补空格），
- *     第二列起点固定 colWidth + 2；3 条以内 / 窄终端退回单列，与上游逐字节一致。
+ *   - 自适应多列：按面板显示宽度折列，先向下再向右，保留两格列间距。
  */
 
 import assert from "node:assert/strict";
@@ -192,7 +191,7 @@ test("13 项、前 10 完成、#11 进行中 → 8 条可见排两列（4 行）
 		for (let id = 1; id <= 10; id += 1) await harness.update(id, "done");
 		await harness.update(11, "in_progress");
 
-		const lines = harness.lines();
+		const lines = harness.lines(52);
 		// colWidth：最宽格 `  ${DONE} ~#10 Task 10~` = 17 列；行主序：#4|#8、#5|#9、#6|#10、#7|#11
 		assert.deepEqual(
 			lines,
@@ -219,7 +218,7 @@ test("前 8 项还没完成时窗口停在开头（最小位移，不提前滚�
 		for (let id = 1; id <= 7; id += 1) await harness.update(id, "done");
 		await harness.update(8, "in_progress");
 
-		const lines = harness.lines();
+		const lines = harness.lines(47);
 		assert.equal(lines[0], `${HEAD} 13 tasks (7 done, 1 in progress, 5 open)  ↓5`, "只有下方折叠 → 只显示 ↓");
 		assert.equal(lines[1], `  ${DONE} ~#1 Task 1~    ${DONE} ~#5 Task 5~`, "第 8 项是锚点、还在窗口里 → 不滚，仍从 #1 起");
 		assert.equal(lines[4], `  ${DONE} ~#4 Task 4~    ${RUN} #8 Task 8…`);
@@ -235,7 +234,7 @@ test("全部完成时窗口停在末尾 —— 头部只显示 ↑5", { skip }, 
 		await harness.set(TEXTS);
 		for (let id = 1; id <= 13; id += 1) await harness.update(id, "done");
 
-		const lines = harness.lines();
+		const lines = harness.lines(50);
 		assert.equal(lines[0], `${HEAD} 13 tasks (13 done)  ↑5`);
 		assert.equal(lines[1], `  ${DONE} ~#6 Task 6~      ${DONE} ~#10 Task 10~`, "窗口贴住末尾 8 条，双列首行 #6|#10");
 		assert.equal(lines[4], `  ${DONE} ~#9 Task 9~      ${DONE} ~#13 Task 13~`);
@@ -269,7 +268,7 @@ test("4 条起折列（门槛刚好踩到）", { skip }, async () => {
 	const { harness, cleanup } = await loadHarness();
 	try {
 		await harness.set(["a", "b", "c", "d"]);
-		const lines = harness.lines();
+		const lines = harness.lines(20);
 		assert.deepEqual(lines, [
 			`${HEAD} 4 tasks (4 open)`,
 			`  ${PEND} #1 a    ${PEND} #3 c`,
@@ -288,7 +287,7 @@ test("中文标签按显示宽对齐：第二列起点与 ASCII 清单一致，�
 		await harness.update(2, "done");
 		await harness.update(3, "in_progress");
 
-		const lines = harness.lines();
+		const lines = harness.lines(60);
 		// colWidth：最宽格 `  ${DONE} ~#2 读 pi-tui 文档~`（中文按 2 列）= 23 → 右格起点 25
 		assert.deepEqual(
 			lines,
@@ -333,6 +332,24 @@ test("窄终端放不下两列时退回单列（2×最宽格 + 2 > 终端宽）"
 	}
 });
 
+test("同一组件随面板宽度重排，列间距计入边界，窄面板截断", { skip }, async () => {
+	const { harness, cleanup } = await loadHarness();
+	try {
+		await harness.set(Array(8).fill("中"));
+		const widget = harness.component();
+		const cells = Array.from({ length: 8 }, (_, i) => `  ${PEND} #${i + 1} 中`);
+		const width = (n: number) => n * visibleWidth(cells[0]!) + (n - 1) * 2;
+		const rows = (w: number) => widget.render(w).map(plain).slice(1);
+		assert.deepEqual(rows(width(3) - 1), [0, 1, 2, 3].map(i => [cells[i], cells[i + 4]].join("  ")));
+		assert.deepEqual(rows(width(3)), [[0, 3, 6], [1, 4, 7], [2, 5]].map(ids => ids.map(i => cells[i]).join("  ")));
+		assert.deepEqual(rows(width(8)), [cells.join("  ")]);
+		assert.equal(rows(7).length, 8);
+		assert.ok(rows(7).every(line => line.endsWith("...")));
+		assert.ok(widget.render(7).every(line => visibleWidth(line) <= 7));
+	} finally {
+		cleanup();
+	}
+});
 /**
  * gap.ts 的判定输入：widget 的顶行（头部）与底行（任务行）永远是有内容的非空行。
  * 把真 widget 组件原样喂给 widgetGaps（它只看 render 结果），不用重写一份假行。
