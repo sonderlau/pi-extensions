@@ -60,6 +60,16 @@ vendored copy instead.
 
 演示中的批准、发送、只写文档和打回只结束演示；不会调用模型、写计划文件或改变当前权限模式。评论仅用于本次测试，关闭窗口后丢弃。
 
+## 审阅输入法与终端焦点
+
+自动切换依赖终端的 DEC 1004 焦点事件（`ESC[I` / `ESC[O`），只在当前 agent 所在的 tab / pane 获得焦点时执行。后台打开审阅会等待切回；失焦、会话切换和退出会撤销该 agent 的待执行请求。初始焦点未知或终端不提供此协议时不自动切换，右 Command 手动切换照常。Herdr 是否正确转发焦点事件需要实机确认。
+
+macOS 鼠须管配套模块为 `rime/pi_ime_window.lua`，安装到 `~/Library/Rime/lua/`。现有 `input_route_probe.lua` 中用 `local ime = require("pi_ime_window")` 替代旧的请求/状态函数；只在 F18 分支调用 `ime.apply_request(ctx, env)`，F19 手动切换之后调用 `ime.remember_live(ctx, env)`。删除普通按键上的 `apply_request` 调用。更新 Lua 后运行 `/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel --reload`，Pi 中运行 `/reload`。
+
+请求携带 agent 标识和焦点代次，鼠须管仅接受与该 agent 当前租约一致、两秒内的请求。焦点恢复不会把其他应用的输入模式记为审阅偏好。该机制依赖终端及时报告失焦；全局 F18 与系统焦点变化并非原子操作，极快切换仍需实机验证。`PI_PLAN_IME=off` 可禁用自动切换。
+
+`node --test plan-mode/ime-window.test.ts` 验证焦点状态和 Lua 协议（需要 `lua`；缺失时 Lua 子测试会跳过）。手动用 `/plan-demo` 检查：切到其他软件/另一个 agent tab 时不切换，返回时恢复浏览或评论状态，右 Command 的各窗口偏好仍被记住。
+
 ## 维护
 
 这个目录是 plan-mode 的自有 extension 副本，作为 pi-extensions monorepo

@@ -85,6 +85,7 @@ interface VisualRow {
 export async function showPlanReview(ui: ReviewUI, plan: string): Promise<PlanReviewResult | undefined> {
 	const sources = parsePlanLines(plan);
 	beginImeReview();
+	let restoreImageRendering: (() => void) | undefined;
 	return ui.custom<PlanReviewResult | undefined>(
 		(tui, theme, _kb, done) => {
 			const finish = (value?: PlanReviewResult) => {
@@ -397,6 +398,7 @@ export async function showPlanReview(ui: ReviewUI, plan: string): Promise<PlanRe
 			}
 
 			activateImeWindow("browse");
+			restoreImageRendering = hideFullscreenBackgroundImages(tui);
 			return {
 				render,
 				invalidate: () => {
@@ -426,7 +428,23 @@ export async function showPlanReview(ui: ReviewUI, plan: string): Promise<PlanRe
 				margin: 0,
 			},
 		},
-	);
+	).finally(() => restoreImageRendering?.());
+}
+
+function hideFullscreenBackgroundImages(tui: TUI): (() => void) | undefined {
+	if (tui.mode !== "fullscreen") return;
+	// shortcut: Pi preserves image rows under overlays; remove this when Pi supports opaque overlays.
+	const renderer = tui as unknown as { compositeOverlays?: (lines: string[], width: number, height: number) => string[] };
+	const composite = renderer.compositeOverlays;
+	if (!composite) return;
+	const hadOwnMethod = Object.hasOwn(renderer, "compositeOverlays");
+	renderer.compositeOverlays = (lines, width, height) => composite.call(tui,
+		lines.map((line) => /\x1b(?:_G|\]1337;File=)/.test(line) ? "" : line), width, height);
+	return () => {
+		if (hadOwnMethod) renderer.compositeOverlays = composite;
+		else delete renderer.compositeOverlays;
+		tui.requestRender();
+	};
 }
 
 function layout(sources: PlanSourceLine[], comments: Map<number, string[]>, theme: Theme, width: number): VisualRow[] {

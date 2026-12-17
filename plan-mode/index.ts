@@ -36,7 +36,7 @@ import {
 	truncatePlanForDialog,
 } from "./plan-text.ts";
 import { exportPlan, hashText, listPlans, readPlan, saveEditedPlan, savePlanSnapshot } from "./plan-library.ts";
-import { installLiveImeWindow } from "./ime-window.ts";
+import { installLiveImeWindow, observeImeFocus, resetImeWindow } from "./ime-window.ts";
 import { showPlanReview, type PlanReviewResult } from "./review-ui.ts";
 import type { FrameDeps } from "./frame.ts";
 import { brainstormingLoadedInRun, messagesFromBranch } from "./brainstorm.ts";
@@ -607,6 +607,7 @@ export default function planMode(pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async () => {
+		resetImeWindow();
 		sessionEpoch++;
 		currentCtx = undefined;
 		inputUnsubscribe?.();
@@ -627,10 +628,12 @@ export default function planMode(pi: ExtensionAPI) {
 	 * 不保证清干净 —— 所以这里自己先退订上一次。
 	 */
 	function attachInputListener(ctx: ExtensionContext): void {
+		resetImeWindow();
 		if (ctx.mode !== "tui") return;
 		inputUnsubscribe?.();
 		inputUnsubscribe = null;
-			try {
+		if (process.platform === "darwin" && process.stdin.isTTY && process.env.PI_PLAN_IME !== "off") observeImeFocus(process.stdin);
+		try {
 			inputUnsubscribe = ctx.ui.onTerminalInput((data) => {
 				// 必须用 pi 自己的 matchesKey，**不能**手写 `data !== "\x1b[Z"`：
 				// shift+tab 有三种编码 —— 裸 CSI（`\x1b[Z`）、Kitty 键盘协议的 CSI-u
@@ -1001,7 +1004,7 @@ export default function planMode(pi: ExtensionAPI) {
 			const snapshot = `\n\n---\n\n审批快照（SHA-256: ${approvedHash}；文件：\`${docPath}\`）：\n\n${plan}${approvalNotes}`;
 			const message = docMode === "doc-only"
 				? `计划已保存到 \`${docPath}\`。用户选择只保存、不实施。现在停止并报告路径，不要修改代码。${snapshot}`
-				: `计划已保存到 \`${docPath}\`。只按下方审批快照实施；不要从磁盘重新读取计划替换这个快照。${snapshot}`;
+				: `用户已在审阅界面批准该计划，审批通过，不要再等待或询问——现在立刻开始实施。计划已保存到 \`${docPath}\`；只按下方审批快照实施，不要从磁盘重新读取计划替换这个快照。${snapshot}`;
 			return {
 				content: [{ type: "text", text: message }],
 				details: { accepted: true, docMode, docPath, approvedHash, approvedSnapshot: plan, notes },

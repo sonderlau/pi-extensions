@@ -1033,6 +1033,8 @@ test("批准后扩展直接保存审批快照并恢复原工具集", { skip, tim
 		assert.match(details.approvedHash, /^[a-f0-9]{64}$/);
 		assert.equal(fs.readFileSync(details.docPath, "utf8"), PLAN);
 		assert.match(result.content[0]!.text, /只按下方审批快照实施/);
+		// 审批结果必须明说"用户已批准"，否则模型会停在"等审批"（2026-11-20 Nowcast 会话实录）
+		assert.match(result.content[0]!.text, /用户已在审阅界面批准/);
 		assert.match(result.content[0]!.text, new RegExp(details.approvedHash));
 		assert.equal(harness.getActiveTools().includes("write"), before.includes("write"));
 		assert.match(rec.statuses.at(-1) ?? "", /⏵ bypass/);

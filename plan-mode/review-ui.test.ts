@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { formatDocumentComment, formatLineComment, parsePlanLines } from "./review-lines.ts";
-import { imeRequestLine, setImeWindowHandler } from "./ime-window.ts";
+import { setImeWindowHandler, setImeTerminalFocus, resetImeWindow } from "./ime-window.ts";
 import { showPlanReview, commentTargetForSelection, isCommentEditorHit, planActionRows, reviewActions } from "./review-ui.ts";
-import { CURSOR_MARKER, rgbColor, visibleWidth, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { CURSOR_MARKER, encodeKitty, getCapabilities, rgbColor, setCapabilities, TuiAltScreen, visibleWidth, type Terminal, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
 type ReviewUI = Parameters<typeof showPlanReview>[0];
@@ -28,9 +28,80 @@ async function reviewHarness(plan = "# title\nbody", width = 80, height = 24) {
 	const editorY = () => render().findIndex((line) => line.includes("Click or Tab") || line.includes("Editing · Tab")) + 1;
 	return { render, click, editorY, key: (data: string) => component.handleInput(data), result: () => result };
 }
+
+it("hides transcript images only while the fullscreen plan review is open", async () => {
+	const writes: string[] = [];
+	const terminal = {
+		columns: 80, rows: 24,
+		write(data: string) { writes.push(data); },
+		hideCursor() {},
+	} as unknown as Terminal;
+	class TestTui extends TuiAltScreen {
+		begin() { this.beforeTerminalStart(); }
+	}
+	const tui = new TestTui(terminal);
+	const image = encodeKitty("AAAA", { columns: 4, rows: 3, imageId: 1 });
+	tui.addChild({ render: () => ["transcript", image, "", "", "after"], invalidate() {} });
+	const theme = {
+		fg: (_slot: string, text: string) => text,
+		bold: (text: string) => text,
+		style: (text: string) => text,
+		colors: { selectedBg: rgbColor(20, 20, 20), mdLink: rgbColor(40, 80, 120) },
+	} as unknown as Theme;
+	const capabilities = getCapabilities();
+	setCapabilities({ ...capabilities, images: "kitty" });
+	try {
+		tui.begin();
+		tui.renderNow();
+		assert.match(tui.getScreenLines().join("\n"), /\x1b_G/);
+		await showPlanReview({ custom: async (factory, options) => {
+			const review = factory(tui, theme, {}, () => {});
+			const handle = tui.showOverlay(review, options?.overlayOptions);
+			try {
+				writes.length = 0;
+				tui.renderNow();
+				const screen = tui.getScreenLines().join("\n");
+				assert.match(screen, /Plan.*Document comment/);
+				assert.doesNotMatch(screen, /\x1b_G/);
+				assert.match(writes.join(""), /\x1b_Ga=d/);
+			} finally {
+				handle.hide();
+			}
+			return undefined;
+		} }, "# Review title\nReview body");
+		tui.renderNow();
+		assert.match(tui.getScreenLines().join("\n"), /\x1b_G/);
+	} finally {
+		setCapabilities(capabilities);
+	}
+});
+it("a background review waits for its terminal tab and resumes the active editor", async () => {
+	const seen: string[] = [];
+	resetImeWindow();
+	setImeWindowHandler((window) => seen.push(window));
+	try {
+		const h = await reviewHarness();
+		h.render();
+		assert.deepEqual(seen, []);
+		setImeTerminalFocus(true);
+		h.key("c");
+		setImeTerminalFocus(false);
+		assert.deepEqual(seen, ["browse", "comment"]);
+		setImeTerminalFocus(true);
+		assert.deepEqual(seen, ["browse", "comment", "comment"]);
+		h.key("\x1b");
+		h.key("\x1b");
+	} finally {
+		resetImeWindow();
+		setImeWindowHandler(() => {});
+	}
+});
+
 it("restores the comment window input state without changing review shortcuts", async () => {
 	const seen: string[] = [];
 	setImeWindowHandler((window) => seen.push(window));
+	resetImeWindow();
+	setImeTerminalFocus(true);
 	try {
 		const h = await reviewHarness();
 		h.render();
@@ -39,8 +110,8 @@ it("restores the comment window input state without changing review shortcuts", 
 		h.key("\x1b");
 		h.key("\x1b");
 		assert.deepEqual(seen, ["browse", "comment", "browse", "prompt"]);
-		assert.match(imeRequestLine("comment", 1_700_000_000_000), /^comment 1700000000\n$/);
 	} finally {
+		resetImeWindow();
 		setImeWindowHandler(() => {});
 	}
 });
@@ -48,6 +119,8 @@ it("restores the comment window input state without changing review shortcuts", 
 it("keyboard-only flow switches the input-method window: c → comment, enter → browse, s → prompt", async () => {
 	const seen: string[] = [];
 	setImeWindowHandler((window) => seen.push(window));
+	resetImeWindow();
+	setImeTerminalFocus(true);
 	try {
 		const h = await reviewHarness();
 		h.render();
@@ -60,6 +133,7 @@ it("keyboard-only flow switches the input-method window: c → comment, enter �
 		assert.deepEqual(seen, ["browse", "comment", "browse", "prompt"]);
 		assert.deepEqual(h.result(), { kind: "revise", comments: ["L1: 键盘输入意见"] });
 	} finally {
+		resetImeWindow();
 		setImeWindowHandler(() => {});
 	}
 });
