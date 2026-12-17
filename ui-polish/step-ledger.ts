@@ -6,6 +6,7 @@
  *
  * 每条结果都带一份快照，而不是只改最后一条：下一步从 session 取出的是干净结果，
  * 只改最后一条会让前缀缓存在上一条大结果处断开。快照是到该条为止的纯函数，旧后缀字节不变。
+ * 跨回合也一样：旧回合的结果保留它自己回合的快照，见 withLedger。
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -151,35 +152,38 @@ function toolCalls(message: Record<string, unknown>, into: Map<string, unknown>)
 	}
 }
 
-/** 不修改入参。没有本回合工具结果、或末尾已经是账本时，返回同一个数组。 */
+/**
+ * 不修改入参。没有工具结果、或末尾已经是账本时，返回同一个数组。
+ *
+ * 每个回合的结果都带账本，账本只取决于「该回合开头到这一条」。新的 user 消息到来时
+ * 旧回合的字节不变；若只给最后一个回合加账本，每发一条消息就会把上一回合的账本撤掉，
+ * 前缀缓存从那一回合的第一条结果起整段失效。
+ */
 export function withLedger<T>(messages: readonly T[]): readonly T[] {
-	let lastUser = -1;
 	let compacted = false;
 	const calls = new Map<string, unknown>();
-	messages.forEach((message, index) => {
-		if (!isRecord(message)) return;
-		if (message.role === "user") lastUser = index;
+	for (const message of messages) {
+		if (!isRecord(message)) continue;
 		if (message.role === "compactionSummary") compacted = true;
 		toolCalls(message, calls);
-	});
+	}
 
-	const steps: { index: number; summary: StepSummary }[] = [];
+	const ledgers = new Map<number, string>();
+	let turn: StepSummary[] = [];
 	messages.forEach((message, index) => {
-		if (index <= lastUser || !isRecord(message) || message.role !== "toolResult") return;
+		if (!isRecord(message)) return;
+		if (message.role === "user") turn = [];
+		if (message.role !== "toolResult") return;
 		const id = typeof message.toolCallId === "string" ? message.toolCallId : "";
-		steps.push({ index, summary: summarizeStep(message, calls.get(id)) });
+		turn.push(summarizeStep(message, calls.get(id)));
+		ledgers.set(index, buildLedger(turn, compacted));
 	});
-	if (steps.length === 0) return messages;
 
 	let changed = false;
 	const next = messages.map((message, index) => {
-		const stepIndex = steps.findIndex((step) => step.index === index);
-		if (stepIndex < 0 || !isRecord(message) || alreadyMarked(message)) return message;
+		const ledger = ledgers.get(index);
+		if (ledger === undefined || !isRecord(message) || alreadyMarked(message)) return message;
 		changed = true;
-		const ledger = buildLedger(
-			steps.slice(0, stepIndex + 1).map((step) => step.summary),
-			compacted,
-		);
 		const content = Array.isArray(message.content) ? message.content : [];
 		return { ...message, content: [...content, { type: "text", text: ledger }] };
 	});

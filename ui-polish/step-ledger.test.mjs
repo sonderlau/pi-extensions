@@ -84,7 +84,7 @@ test("buildLedger keeps eight lines, the full count, and a repeat warning", () =
 	assert.equal(buildLedger(steps.slice(0, 1), false).startsWith("[steps as of 1] 1 tool call "), true);
 });
 
-test("withLedger counts only tool results after the last user message", () => {
+test("withLedger scopes each ledger to its own turn", () => {
 	const messages = [
 		user("first"),
 		assistant(call("1", "read", { path: "old.ts" })),
@@ -99,11 +99,29 @@ test("withLedger counts only tool results after the last user message", () => {
 	const before = structuredClone(messages);
 	const next = withLedger(messages);
 	assert.deepEqual(messages, before);
-	assert.equal(next[2], messages[2], "results before the latest user stay untouched");
+	assert.match(ledgerOf(next[2]), /\[steps as of 1\] 1 tool call since the last user message, 0 failed\./);
+	assert.match(ledgerOf(next[2]), /1 read old\.ts — ok/);
+	assert.equal(ledgerOf(next[2]).includes("grep"), false, "an earlier turn never lists a later turn's steps");
 	assert.match(ledgerOf(next.at(-1)), /\[steps as of 1\] 1 tool call since the last user message, 0 failed\./);
 	assert.match(ledgerOf(next.at(-1)), /1 grep now — 0 hits/);
 	assert.equal(ledgerOf(next.at(-1)).includes("Earlier steps"), false);
 });
+
+test("a new user message does not change any earlier message's bytes", () => {
+	const turn1 = [
+		user("first"),
+		assistant(call("1", "bash", { command: "echo a" })),
+		tool("1", "bash", "a"),
+		assistant(call("2", "bash", { command: "echo b" })),
+		tool("2", "bash", "b"),
+		{ role: "assistant", content: [{ type: "text", text: "done" }] },
+	];
+	const turn2 = [...turn1, user("second"), assistant(call("3", "bash", { command: "echo c" })), tool("3", "bash", "c")];
+	const sent = withLedger(turn1);
+	const resent = withLedger(turn2);
+	assert.deepEqual(resent.slice(0, turn1.length), sent);
+});
+
 
 test("withLedger leaves the array alone when this turn has no tool results", () => {
 	const messages = [user(), assistant(call("1", "read", { path: "a.ts" }))];
