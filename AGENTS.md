@@ -14,7 +14,7 @@ optional-upstream-sync policy.
   re-point it after a pi version bump.
 - This repo sets `commit.gpgsign=false` locally (agent shells can't run
   pinentry; global config signs commits elsewhere).
-- Vendored forks (`plan-mode/`, `simple-task/`): syncing with
+- Vendored forks (`plan-mode/`, `simple-task/`, `ask-user-question/`): syncing with
   `@bachi/pi-coder` upstream is OPTIONAL — follow the re-vendor steps in each
   README, never bulk-overwrite the directory.
 - Never commit: secrets (`~/.pi/agent/secrets/`), machine-local config, or
